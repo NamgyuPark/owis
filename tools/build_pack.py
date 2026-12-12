@@ -17,7 +17,9 @@ Pack format (version 1), compact JSON:
   top level, optional: "vin" VIN model types, "pn" part-number prefixes, "jobs" guided jobs (see jobs.py)
          sess_and_flags: low byte = session bitmask; bit 8 = needs Codierung security unlock
   param: [name, byte, bit, bits, const|null, dop|-1]
-Strings are English (tools/i18n/*.json, keyed by djb2 of the source text). With --lang de the source texts
+Strings are English: first the official PIWIS English of the same ODX object (piwis_text.py output in
+<project>/../_lang/piwis_en/<PLATFORM>.json, or $OWIS_PIWIS_EN), then PIWIS German->English, then
+tools/i18n/*.json (keyed by djb2 of the source text). With --lang de the source texts
 are kept (private use only - never publish such a pack).
 
 Usage: python3 -I build_pack.py <PIWIS project dir> <PLATFORM> <out.json> [--lang de]
@@ -44,18 +46,58 @@ def load_tr():
             tr.update(json.load(open(os.path.join(d, f), encoding="utf-8")))
     return tr
 
+def load_piwis_en(proj, platform):
+    """official PIWIS English (see piwis_text.py): ODX object ID hash -> English, PIWIS German -> English"""
+    up = os.path.dirname(os.path.abspath(proj))              # <data>/G1 or <data>/MIG/9x7
+    dirs = [os.environ.get("OWIS_PIWIS_EN")] if os.environ.get("OWIS_PIWIS_EN") else \
+           [os.path.join(up, "_lang", "piwis_en"), os.path.join(os.path.dirname(up), "_lang", "piwis_en")]
+    f = next((os.path.join(d, platform + ".json") for d in dirs if os.path.isfile(os.path.join(d, platform + ".json"))), None)
+    if not f: return {}, {}
+    j = json.load(open(f, encoding="utf-8"))
+    return {ox.djb2(k): v for k, v in j.get("oid", {}).items()}, j.get("de", {})
+
+def piwis_names(recs, s, oid):
+    """ODX text -> PIWIS English for the objects in these records. An object's own ID sits at offset 2 with
+    its long name 12 bytes behind it; parameters inside a record carry LONG-NAME | SHORT-NAME | 4 | ID."""
+    out = {}
+    for r in recs:
+        if r[0] not in (0xAA, 0xAC, 0x91, 0x78, 0x97, 0x02, 0x2C, 0x57, 0xBE): continue
+        for q in range(2, len(r) - 3):
+            en = oid.get(ox.u32(r, q))
+            if en is None: continue
+            if q == 2: d = 14
+            elif q >= 19 and r[q-19] == 1 and r[q-17] == 0: d = q - 12     # PARAM sub-record: 01 <ptype> 00 ...
+            else: continue
+            t = s.get(ox.u32(r, d)) if 0 <= d <= len(r) - 4 else None
+            if t: out.setdefault(t.strip(), en)
+    return out
+
 class Pack:
-    def __init__(self, lang):
+    def __init__(self, lang, proj=None, platform=None):
         self.lang = lang; self.tr = load_tr(); self.strs = []; self.si = {}; self.dops = []; self.di = {}
         self.src = {}                       # string index -> source text (job rules match the database names)
         self.missing = set()
+        self.oid, self.pde = load_piwis_en(proj, platform) if lang != "de" and proj else ({}, {})
+        self.ctx = {}; self.shared = None   # PIWIS English of the current unit's objects / of the shared records
+        self.npiwis = set()
+
+    def unit(self, e):
+        """switch the PIWIS English context to this control unit"""
+        if not self.oid: return
+        if self.shared is None: self.shared = piwis_names(e.recs[e.own:], e.s, self.oid)
+        self.ctx = piwis_names(e.recs[:e.own], e.s, self.oid)
+
+    def en(self, text):
+        t = self.ctx.get(text) or (self.shared or {}).get(text) or self.pde.get(text)
+        if t: self.npiwis.add(text); return t
+        return self.tr.get("%08x" % ox.djb2(text))
 
     def S(self, text, fallback=None):
         text = (text or "").strip()
         if not text: return -1
         src = text
         if self.lang != "de":
-            en = self.tr.get("%08x" % ox.djb2(text))
+            en = self.en(text)
             if en is None and re.fullmatch(r"[\x20-\x7e]*", text) and not re.search(r"[A-Za-z]{3,}", text): en = text
             if en is None:
                 self.missing.add(text); en = fallback if fallback is not None else ""
@@ -331,13 +373,13 @@ def code_key(disp):
     return 24, int(disp, 16)
 
 def build(proj, platform, title, lang="en", progress=print):
-    pk = Pack(lang); topo = topology_names(proj); links = ox.logical_links(proj); tlinks = topology_links(proj)
+    pk = Pack(lang, proj, platform); topo = topology_names(proj); links = ox.logical_links(proj); tlinks = topology_links(proj)
     groups = collections.OrderedDict()                 # CAN pair -> module
     excluded = [0]
     nocan = []
     for f in ox.ecu_files(proj):
         name = f[6:-6]
-        e = ox.Ecu(proj, f)
+        e = ox.Ecu(proj, f); pk.unit(e)
         cod_algo = e.codierung_algo()
         ids = pair_ids(e.can_ids()); kl = None
         if not ids: ids = can_link(e, name, links) or []
@@ -411,6 +453,7 @@ def build(proj, platform, title, lang="en", progress=print):
             t["_base"] = m["k"]; t["_cod"] = m.get("_cod")
             tp_mods.append(t)
     for m in nocan: m.pop("_tp", None)
+    pk.ctx = {}
     mods = list(groups.values()) + tp_mods + nocan
     joblist = jobdefs.resolve(mods, pk, progress)
     # Environment data: the standard records (fault frequency, mileage, time stamp ...) are the same on all
@@ -433,6 +476,7 @@ def build(proj, platform, title, lang="en", progress=print):
         algo = skmap.algo_for(m.pop("_base", m["k"]), m.pop("_cod", None))
         if algo and any(len(s) > 3 and (s[3] & 0x100) for s in m["svc"]):
             m["sk"] = algo
+    if pk.oid: progress("  official PIWIS English: %d source texts" % len(pk.npiwis))
     progress("  units with online authentication (SFD): %d" % sum(1 for m in mods if m.get("sfd")))
     progress("  excluded functions (anti-theft, odometer, crash, HV safety, flashing, raw protocol): %d" % excluded[0])
     plat = platforms.BY_ID.get(platform, {})
@@ -445,6 +489,14 @@ if __name__ == "__main__":
     lang = "de" if "--lang" in sys.argv and sys.argv[sys.argv.index("--lang") + 1] == "de" else "en"
     title = sys.argv[sys.argv.index("--title") + 1] if "--title" in sys.argv else plat
     pack, missing = build(proj, plat, title, lang)
+    # Job rules match the German database names. In a translated pack two German names can share one English
+    # text, so the rules may pick the wrong one: take the jobs of the German pack when it is the same build.
+    de = os.path.join(os.path.dirname(os.path.abspath(out)), plat + "_de.json")
+    if lang != "de" and os.path.isfile(de):
+        dp = json.load(open(de, encoding="utf-8"))
+        if [(m["k"], len(m["svc"])) for m in dp["mods"]] == [(m["k"], len(m["svc"])) for m in pack["mods"]]:
+            pack["jobs"] = dp["jobs"]; print("jobs taken from", os.path.basename(de))
+        else: print("warning: %s does not match this build - jobs resolved on the translated names" % os.path.basename(de))
     json.dump(pack, open(out, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
     if missing:
         json.dump(sorted(missing), open(os.path.join(HERE, "i18n", "untranslated_%s.json" % plat), "w", encoding="utf-8"),
