@@ -24,3 +24,5 @@ OWIS_*
 *.ptrace
 *.exe
 !tests/fixtures/*.ptrace
+# official English names read from your own install - never share
+.piwis_en/

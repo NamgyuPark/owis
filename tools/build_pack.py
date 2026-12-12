@@ -41,10 +41,15 @@ def load_tr():
     tr = {}
     d = os.path.join(HERE, "i18n")
     if os.path.isdir(d):
-        files = [f for f in os.listdir(d) if f.endswith(".json") and not f.startswith("untranslated")]
+        files = [f for f in os.listdir(d) if f.endswith(".json") and not f.startswith(("untranslated", "polish"))]
         for f in sorted(files, key=lambda f: (not f.startswith("mt_"), f)):     # machine first, hand-made wins
             tr.update(json.load(open(os.path.join(d, f), encoding="utf-8")))
     return tr
+
+def load_polish():
+    """last word on the English: hash of a result still half German after PIWIS and the cache -> hand-checked English"""
+    f = os.path.join(HERE, "i18n", "polish_en.json")
+    return json.load(open(f, encoding="utf-8")) if os.path.isfile(f) else {}
 
 def load_piwis_en(proj, platform):
     """official PIWIS English (see piwis_text.py): ODX object ID hash -> English, PIWIS German -> English"""
@@ -52,9 +57,20 @@ def load_piwis_en(proj, platform):
     dirs = [os.environ.get("OWIS_PIWIS_EN")] if os.environ.get("OWIS_PIWIS_EN") else \
            [os.path.join(up, "_lang", "piwis_en"), os.path.join(os.path.dirname(up), "_lang", "piwis_en")]
     f = next((os.path.join(d, platform + ".json") for d in dirs if os.path.isfile(os.path.join(d, platform + ".json"))), None)
-    if not f: return {}, {}
-    j = json.load(open(f, encoding="utf-8"))
-    return {ox.djb2(k): v for k, v in j.get("oid", {}).items()}, j.get("de", {})
+    if not f: f = None
+    j = json.load(open(f, encoding="utf-8")) if f else {}
+    # PIWIS German -> English of every other line too, below this line's own: the same unit generations share
+    # texts, and a line without an English PIWIS (Taycan) gets the official wording from its siblings.
+    de = {}
+    d0 = os.path.dirname(f) if f else next((d for d in dirs if d and os.path.isdir(d)), None)
+    if d0:
+        for g in sorted(os.listdir(d0)):
+            if g.endswith(".json") and g != platform + ".json":
+                for k, v in json.load(open(os.path.join(d0, g), encoding="utf-8")).get("de", {}).items():
+                    if " " in k.strip(): de.setdefault(k, v)     # phrases only: a lone word may mean something else there
+    de.update(j.get("de", {}))
+    if not de and not j: return {}, {}
+    return {ox.djb2(k): v for k, v in j.get("oid", {}).items()}, de
 
 def piwis_names(recs, s, oid):
     """ODX text -> PIWIS English for the objects in these records. An object's own ID sits at offset 2 with
@@ -74,7 +90,7 @@ def piwis_names(recs, s, oid):
 
 class Pack:
     def __init__(self, lang, proj=None, platform=None):
-        self.lang = lang; self.tr = load_tr(); self.strs = []; self.si = {}; self.dops = []; self.di = {}
+        self.lang = lang; self.tr = load_tr(); self.polish = load_polish(); self.strs = []; self.si = {}; self.dops = []; self.di = {}
         self.src = {}                       # string index -> source text (job rules match the database names)
         self.missing = set()
         self.oid, self.pde = load_piwis_en(proj, platform) if lang != "de" and proj else ({}, {})
@@ -87,8 +103,15 @@ class Pack:
         if self.shared is None: self.shared = piwis_names(e.recs[e.own:], e.s, self.oid)
         self.ctx = piwis_names(e.recs[:e.own], e.s, self.oid)
 
+    @staticmethod
+    def norm(t): return re.sub(r"\s+", " ", t).strip().lower()
+
     def en(self, text):
-        t = self.ctx.get(text) or (self.shared or {}).get(text) or self.pde.get(text)
+        if self.pde and not hasattr(self, "pden"):
+            self.pden = {}
+            for k, v in self.pde.items(): self.pden.setdefault(self.norm(k), v)
+        t = self.ctx.get(text) or (self.shared or {}).get(text) or self.pde.get(text) or \
+            (self.pden.get(self.norm(text)) if self.pde else None)
         if t: self.npiwis.add(text); return t
         return self.tr.get("%08x" % ox.djb2(text))
 
@@ -98,10 +121,11 @@ class Pack:
         src = text
         if self.lang != "de":
             en = self.en(text)
+            if en is None: en = self.polish.get("%08x" % ox.djb2(text))      # hand-checked, also for texts already English
             if en is None and re.fullmatch(r"[\x20-\x7e]*", text) and not re.search(r"[A-Za-z]{3,}", text): en = text
             if en is None:
                 self.missing.add(text); en = fallback if fallback is not None else ""
-            text = en
+            text = self.polish.get("%08x" % ox.djb2(en), en) if en else en
         if text not in self.si: self.si[text] = len(self.strs); self.strs.append(text)
         self.src.setdefault(self.si[text], src)
         return self.si[text]
@@ -115,6 +139,7 @@ class Pack:
         """units are symbols, not translated: 'V (Volt)' -> 'V'"""
         u = re.sub(r"\s*\(.*\)\s*$", "", (unit or "").strip())
         if not u: return -1
+        if self.lang != "de": u = self.polish.get("%08x" % ox.djb2(u), u)      # word units: "Anzahl" -> "Number"
         if u not in self.si: self.si[u] = len(self.strs); self.strs.append(u)
         return self.si[u]
 
@@ -476,13 +501,18 @@ def build(proj, platform, title, lang="en", progress=print):
         algo = skmap.algo_for(m.pop("_base", m["k"]), m.pop("_cod", None))
         if algo and any(len(s) > 3 and (s[3] & 0x100) for s in m["svc"]):
             m["sk"] = algo
-    if pk.oid: progress("  official PIWIS English: %d source texts" % len(pk.npiwis))
+    if pk.npiwis: progress("  official PIWIS English: %d source texts" % len(pk.npiwis))
     progress("  units with online authentication (SFD): %d" % sum(1 for m in mods if m.get("sfd")))
     progress("  excluded functions (anti-theft, odometer, crash, HV safety, flashing, raw protocol): %d" % excluded[0])
     plat = platforms.BY_ID.get(platform, {})
     return {"v": 1, "platform": platform, "title": title, "lang": lang, "vin": plat.get("vin", []), "pn": plat.get("pn", []),
             "sfd": 1 if plat.get("sfd") else 0,
             "jobs": joblist, "str": pk.strs, "dops": pk.dops, "mods": mods}, pk.missing
+
+def take_jobs(pack, dp):
+    """use the guided jobs of the German build dp when it is the same data (job rules match the German names)"""
+    if [(m["k"], len(m["svc"])) for m in dp["mods"]] != [(m["k"], len(m["svc"])) for m in pack["mods"]]: return False
+    pack["jobs"] = dp["jobs"]; return True
 
 if __name__ == "__main__":
     proj, plat, out = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -493,9 +523,7 @@ if __name__ == "__main__":
     # text, so the rules may pick the wrong one: take the jobs of the German pack when it is the same build.
     de = os.path.join(os.path.dirname(os.path.abspath(out)), plat + "_de.json")
     if lang != "de" and os.path.isfile(de):
-        dp = json.load(open(de, encoding="utf-8"))
-        if [(m["k"], len(m["svc"])) for m in dp["mods"]] == [(m["k"], len(m["svc"])) for m in pack["mods"]]:
-            pack["jobs"] = dp["jobs"]; print("jobs taken from", os.path.basename(de))
+        if take_jobs(pack, json.load(open(de, encoding="utf-8"))): print("jobs taken from", os.path.basename(de))
         else: print("warning: %s does not match this build - jobs resolved on the translated names" % os.path.basename(de))
     json.dump(pack, open(out, "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
     if missing:

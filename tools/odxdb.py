@@ -30,11 +30,13 @@ def load_strtab(proj_dir):
     m = {}
     for name, enc, cw in (("AStringData", "latin1", 1), ("UStringData", "utf-16le", 2)):
         ip = os.path.join(proj_dir, name + ".idx"); dp = os.path.join(proj_dir, name + ".data")
-        for p in (ip, dp):
-            if not os.path.exists(p) and os.path.exists(p + ".gz"):
-                import gzip; open(p, "wb").write(gzip.open(p + ".gz").read())
-        if not (os.path.exists(ip) and os.path.exists(dp)): continue
-        idx = open(ip, "rb").read(); dat = open(dp, "rb").read()
+        def read(p):     # plain or .gz, read in memory: never write into the installation
+            if os.path.exists(p): return open(p, "rb").read()
+            if os.path.exists(p + ".gz"):
+                import gzip; return gzip.open(p + ".gz").read()
+            return None
+        idx = read(ip); dat = read(dp)
+        if idx is None or dat is None: continue
         n = struct.unpack_from("<I", idx, 0)[0]
         for k in range(n):
             off, h = struct.unpack_from("<II", idx, 4 + 8 * k)

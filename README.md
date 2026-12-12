@@ -180,7 +180,7 @@ OWIS.exe --demo                         simulated car
 Build the vehicle data once (needs Python 3 and your own installation), then run the CLI:
 
 ```sh
-python3 builder/build_data.py /path/to/Projects-V --out ./data   # or double-click get-vehicle-data.command (macOS)
+python3 tools/build_data.py /path/to/Projects-V --out ./data   # or double-click get-vehicle-data.command (macOS)
 ./build.sh                                                   # builds build/owis-cli
 build/owis-cli --slcan /dev/cu.usbmodem1101 scan      # macOS / Linux: serial CAN adapter
 sudo ip link set can0 up type can bitrate 500000
@@ -202,11 +202,19 @@ database and builds the data locally, on the machine of someone who owns and is 
 
 ```sh
 # Windows: double-click Get-vehicle-data.bat   ·   macOS: double-click get-vehicle-data.command
-python3 builder/build_data.py "<...>/Projects-V" ["<...>/PIDT_MIG/Projects-V"] --out ./data
+python3 tools/build_data.py "<...>/Projects-V" ["<...>/PIDT_MIG/Projects-V"] --out ./data
 ```
 
-It needs Python 3 and writes English packs for every vehicle line it finds (the English texts come from the
-translation cache shipped in `tools/i18n/`, so no translation model and no internet are needed).
+It needs Python 3 and writes English packs for every vehicle line it finds. The older lines (996 / 986, 997 / 987,
+Cayenne 955 / 957) are in the installation's `PIDT_MIG` folder; the double-click scripts find it by themselves.
+
+**English names.** The packs use the same English names the manufacturer's tester shows: every installation, German
+ones too, has an English text export next to `Projects-V`, and the builder reads it (with `javaobj-py3`, which the
+double-click scripts install; by hand: `python -m pip install javaobj-py3`). What it lacks comes from the translation
+cache in `tools/i18n/`, so nothing is left in German and no internet or translation model is needed.
+
+**Android:** copy the packs to the phone and tap **Import data folder**, step by step in the
+[owis-android guide](https://github.com/brstic/owis-android/blob/main/docs/VEHICLE_DATA.md).
 
 **Coding (`owis.keys`).** Coding *is* supported, but you must build the key file once, also from your own
 installation — OWIS ships the tooling, not the keys. `tools/seedkey/` reads the install's `ASAM_seedkey_*.jar`

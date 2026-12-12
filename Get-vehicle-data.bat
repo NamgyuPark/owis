@@ -23,10 +23,12 @@ if "%SRC%"=="" (
 )
 set "SRC=%SRC:"=%"
 set "MIG="
-if exist "%SRC%\..\PIDT_MIG\Projects-V" set "MIG=%SRC%\..\PIDT_MIG\Projects-V"
+if exist "%SRC%\..\..\PIDT_MIG\Projects-V" set "MIG=%SRC%\..\..\PIDT_MIG\Projects-V"
+echo   Getting the reader for the official English names (one time) ...
+"%PY%" -m pip install --user --quiet --disable-pip-version-check javaobj-py3 >nul 2>nul
 echo(
 echo   Building English vehicle data into "%~dp0data" ...
-"%PY%" "%~dp0builder\build_data.py" "%SRC%" "%MIG%" --out "%~dp0data"
+"%PY%" "%~dp0tools\build_data.py" "%SRC%" "%MIG%" --out "%~dp0data"
 echo(
 echo   Done. Start OWIS.exe - the vehicle list fills up.
 pause
