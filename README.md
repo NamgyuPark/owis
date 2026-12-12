@@ -2,6 +2,17 @@
   <img src="assets/owis-banner.png" alt="OWIS – free &amp; open-source diagnostics for Porsche, from 996 to Taycan. Your car. Your tools. Right to repair." width="100%">
 </p>
 
+> [!IMPORTANT]
+> ## 📱 OWIS now lives on Android → [**brstic/owis-android**](https://github.com/brstic/owis-android)
+>
+> **Only [owis-android](https://github.com/brstic/owis-android) is actively maintained.** A phone and an adapter in
+> the car is simply far more practical than a laptop. It has the same engine, every fix from the car sessions and new
+> features (OpenPort 2.0, ELM327 / vLinker over USB, Bluetooth and Wi-Fi).
+>
+> **This desktop version is no longer developed.** It stays here as the project the Android app grew out of — the
+> engine, the data-pack tools and the documentation of how it all works. Use it as a reference; for diagnosing a
+> car, use [**owis-android**](https://github.com/brstic/owis-android).
+
 <p align="center">
   <a href="https://github.com/brstic/owis/releases/latest"><img src="https://img.shields.io/github/v/release/brstic/owis?style=for-the-badge&color=00d4e6&label=download" alt="Latest release"></a>
   <a href="https://github.com/brstic/owis/releases"><img src="https://img.shields.io/github/downloads/brstic/owis/total?style=for-the-badge&color=00d4e6" alt="Downloads"></a>
