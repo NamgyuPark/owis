@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OWIS 서비스</title>
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="mark">OWIS</span>
+      <div>
+        <strong>서비스 작업</strong>
+        <p>어댑터를 꽂으면 그 차의 차대번호를 읽고, 데이터 팩이 있으면 작업을 차량으로 보냅니다.</p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button type="button" class="tab on" data-tab="work">작업</button>
+      <button type="button" class="tab" data-tab="matrix">차종별 지원</button>
+      <button type="button" id="link" class="chip">연결 확인 중</button>
+    </div>
+  </header>
+
+  <main id="work" class="layout">
+    <aside>
+      <label class="search">차종 찾기
+        <input id="q" type="search" placeholder="Macan, 911, 95B">
+      </label>
+      <div id="lines" class="lines"></div>
+    </aside>
+    <section class="stage">
+      <div id="hero"></div>
+      <div class="stage-bar">
+        <h2>이 차의 서비스</h2>
+        <label class="check"><input id="all-jobs" type="checkbox"> 없는 작업도 보기</label>
+      </div>
+      <div id="jobs" class="jobs"></div>
+    </section>
+  </main>
+
+  <section id="matrix" class="matrix-wrap hidden"></section>
+
+  <dialog id="sheet">
+    <form method="dialog" id="sheet-form">
+      <header>
+        <div>
+          <p id="sheet-kicker" class="kicker"></p>
+          <h3 id="sheet-title"></h3>
+        </div>
+        <button type="button" id="sheet-close" class="ghost">닫기</button>
+      </header>
+      <p id="sheet-desc"></p>
+      <ol id="sheet-steps"></ol>
+      <p id="sheet-safety" class="safety"></p>
+      <div id="sheet-inputs" class="inputs"></div>
+      <div class="sheet-actions">
+        <button type="submit" id="sheet-run" class="primary">실행</button>
+      </div>
+      <pre id="sheet-log" class="log" hidden></pre>
+    </form>
+  </dialog>
+  <script src="/app.js"></script>
+</body>
+</html>
